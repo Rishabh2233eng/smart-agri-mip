@@ -1040,19 +1040,289 @@ def page_supply():
             st.caption("Markets in one segment behave alike, so a forecasting or selling rule tuned for one is more likely to transfer to the others. With few markets the segments are indicative only.")
 
 
-pg = st.navigation([
-    st.Page(page_home, title="Overview", icon="🏠", default=True),
-    st.Page(page_live, title="Live price", icon="💹"),
-    st.Page(page_board, title="Price board", icon="📊"),
-    st.Page(page_explorer, title="Market explorer", icon="🗺️"),
-    st.Page(page_pulse, title="Market pulse", icon="\U0001F4C8"),
-    st.Page(page_forecast, title="Forecast and decision", icon="🔮"),
-    st.Page(page_research, title="Research results", icon="\U0001F9EA"),
-    st.Page(page_risk, title="Risk simulator", icon="\U0001F3B2"),
-    st.Page(page_links, title="Market linkages", icon="\U0001F578"),
-    st.Page(page_health, title="Model health", icon="\U0001FA7A"),
-    st.Page(page_supply, title="Supply intelligence", icon="\U0001F69A"),
-    st.Page(page_about, title="About and limits", icon="ℹ️"),
-])
-st.sidebar.caption("SmartAgri Market Intelligence Platform\nFinal-year major project, IILM University")
+# ---------- research module: storage as a real option (optimal stopping, Longstaff-Schwartz) ----------
+def _ou_fit(x, look=500):
+    import numpy as np
+    x = np.asarray(x, float)[-look:]
+    ma = pd.Series(x).rolling(90).mean().to_numpy()
+    dx = np.diff(x)
+    dev = (ma - x)[:-1]
+    ok = ~np.isnan(dev)
+    dx, dev = dx[ok], dev[ok]
+    kappa = float(np.clip((dev @ dx) / (dev @ dev + 1e-12), 0.0, 0.2))
+    return kappa, dx - kappa * dev
+
+def _sim_paths(x0, mu, kappa, res, N, H, rng, blk=5):
+    import numpy as np
+    nb = -(-H // blk)
+    st_ = rng.integers(0, len(res) - blk, size=(N, nb))
+    eps = np.concatenate([res[st_[:, [j]] + np.arange(blk)] for j in range(nb)], axis=1)[:, :H]
+    X = np.empty((N, H + 1)); X[:, 0] = x0
+    for t in range(H):
+        X[:, t + 1] = X[:, t] + kappa * (mu - X[:, t]) + eps[:, t]
+    return np.exp(X)
+
+def _g(p, d, spoil, store, comm, T=0.0):
+    return p * (1 - spoil) ** d * (1 - comm) - T - store * d
+
+def _lsm(P, spoil, store, comm, T=0.0):
+    # Longstaff-Schwartz least-squares Monte Carlo for the best day to sell (day 0..H)
+    import numpy as np
+    N, H1 = P.shape; H = H1 - 1
+    p0 = P[0, 0]
+    V = _g(P[:, H], H, spoil, store, comm, T)
+    stop = np.full(N, H)
+    coef = {}
+    for d in range(H - 1, 0, -1):
+        z = P[:, d] / p0
+        B = np.column_stack([np.ones(N), z, z * z])
+        c = np.linalg.lstsq(B, V, rcond=None)[0]
+        cont = B @ c
+        g = _g(P[:, d], d, spoil, store, comm, T)
+        ex = g >= cont
+        V = np.where(ex, g, V)
+        stop[ex] = d
+        coef[d] = c
+    g0 = float(_g(p0, 0, spoil, store, comm, T))
+    cont0 = float(V.mean())
+    return dict(coef=coef, p0=p0, g0=g0, cont0=cont0, value=max(g0, cont0), stop=stop, H=H)
+
+def _hold_or_sell(m, d, p, spoil, store, comm, T=0.0):
+    import numpy as np
+    if d == 0:
+        return m["g0"] >= m["cont0"]
+    if d >= m["H"]:
+        return True
+    c = m["coef"][d]; z = p / m["p0"]
+    return _g(p, d, spoil, store, comm, T) >= c[0] + c[1] * z + c[2] * z * z
+
+def _fit_lsm(px_hist, H, spoil, store, comm, N, seed=0, T=0.0):
+    import numpy as np
+    x = np.log(np.asarray(px_hist, float))
+    kappa, res = _ou_fit(x)
+    mu = float(np.mean(x[-90:]))
+    P = _sim_paths(x[-1], mu, kappa, res, N, H, np.random.default_rng(seed))
+    return _lsm(P, spoil, store, comm, T), P, kappa
+
+@st.cache_data(show_spinner="Walk-forward test of the optimal-stopping policy on real history...")
+def lsm_backtest(crop, market, H, spoil, store, comm, step, N):
+    import numpy as np
+    S, _ = load_hist()
+    px = S[(crop, market)]["modal_price"].astype(float).to_numpy()
+    idx = S[(crop, market)].index
+    n = len(px)
+    rows = []
+    for i in range(int(n * 0.6), n - H, step):
+        m, _, _ = _fit_lsm(px[:i + 1], H, spoil, store, comm, N, seed=i)
+        real = px[i:i + H + 1]
+        d_sell = H
+        for d in range(0, H + 1):
+            if _hold_or_sell(m, d, real[d], spoil, store, comm):
+                d_sell = d; break
+        nets = np.array([_g(real[d], d, spoil, store, comm) for d in range(H + 1)])
+        rows.append(dict(date=idx[i], sell_day=d_sell, sell_now=nets[0], wait_7=nets[min(7, H)], wait_H=nets[H],
+                         policy=nets[d_sell], oracle=nets.max()))
+    return pd.DataFrame(rows)
+
+def _mbb_ci(d, blk=3, B=2000, seed=1):
+    import numpy as np
+    d = np.asarray(d, float); n = len(d); rng = np.random.default_rng(seed)
+    nb = -(-n // blk)
+    out = np.empty(B)
+    for b in range(B):
+        s = rng.integers(0, n - blk + 1, nb)
+        out[b] = np.concatenate([d[j:j + blk] for j in s])[:n].mean()
+    return np.percentile(out, [2.5, 97.5])
+
+def page_option():
+    import numpy as np
+    hero("Storage as a real option", "New method: selling a stored crop is an optimal-stopping problem, the same maths as pricing an American option. We solve it with Longstaff-Schwartz Monte Carlo and test it on real history.")
+    try:
+        S, crops = load_hist()
+    except Exception as e:
+        st.error(f"Could not load history: {e}"); return
+    if not crops:
+        st.error("No crop data found."); return
+    import src.config as C
+    c1, c2, c3, c4 = st.columns(4)
+    crop = c1.selectbox("Crop", crops, key="op_crop")
+    mk = sorted(m for (c, m) in S if c == crop)
+    market = c2.selectbox("Market", mk, index=mk.index(C.HOME) if C.HOME in mk else 0, key="op_m")
+    H = c3.select_slider("Longest wait (days)", [7, 14, 21, 28], 14, key="op_H")
+    qty = c4.number_input("Quantity (quintals)", 1, 5000, 50, key="op_q")
+    d1, d2, d3 = st.columns(3)
+    spoil = d1.slider("Spoilage per day (%)", 0.0, 2.0, 0.4, 0.1, key="op_s") / 100
+    store = d2.slider("Storage cost (Rs per quintal per day)", 0.0, 10.0, 1.5, 0.5, key="op_k")
+    comm = d3.slider("Commission (%)", 0.0, 5.0, 2.0, 0.5, key="op_c") / 100
+    px = S[(crop, market)]["modal_price"].astype(float).to_numpy()
+    m, P, kappa = _fit_lsm(px, H, spoil, store, comm, 4000)
+    wait = m["cont0"] > m["g0"]
+    k = st.columns(4)
+    kpi(k[0], "HOLD" if wait else "SELL NOW", "optimal action today")
+    kpi(k[1], f"Rs {m['value'] * qty:,.0f}", f"expected total with the optimal policy ({qty} qtl)")
+    kpi(k[2], f"Rs {(m['value'] - m['g0']) * qty:,.0f}", "option value: extra earned by choosing the day well")
+    kpi(k[3], f"{kappa:.3f}", "mean-reversion speed (per day)")
+    st.write("")
+    t1, t2, t3 = st.tabs(["Decision map", "When to sell", "Walk-forward proof"])
+    lo, hi = np.percentile(P[:, 1:], [2, 98])
+    grid = np.linspace(lo, hi, 60)
+    days = list(range(1, H))
+    Z = np.array([[1.0 if _hold_or_sell(m, d, p, spoil, store, comm) else 0.0 for d in days] for p in grid])
+    hm = go.Figure(go.Heatmap(z=Z, x=days, y=grid, colorscale=[[0, "#F2E9C9"], [1, GREEN]], showscale=False,
+                              hovertemplate="day %{x}, price Rs %{y:.0f}: %{z}<extra></extra>"))
+    hm.update_xaxes(title="Days from today"); hm.update_yaxes(title="Price on that day (Rs per quintal)")
+    t1.plotly_chart(_base(hm, 420, "Sell (green) or keep waiting (sand), learned from 4,000 simulated price paths"), width="stretch")
+    t1.caption("Each cell is the optimal action if the price is that high on that day. The boundary rises with the day: early on you demand a high price to sell, near the deadline you accept less.")
+    fig = go.Figure()
+    for j in range(40):
+        fig.add_trace(go.Scatter(y=P[j], mode="lines", line=dict(width=1, color="rgba(91,107,101,0.25)"), showlegend=False))
+    fig.update_xaxes(title="Days from today"); fig.update_yaxes(title="Simulated price (Rs per quintal)")
+    t2.plotly_chart(_base(fig, 300, "Simulated price paths (mean-reverting, bootstrapped real shocks)"), width="stretch")
+    cnt = pd.Series(m["stop"]).value_counts(normalize=True).reindex(range(1, H + 1)).fillna(0) * 100
+    hb = go.Figure(go.Bar(x=cnt.index, y=cnt.values, marker_color=GREEN))
+    hb.update_xaxes(title="Optimal day to sell (if you hold)"); hb.update_yaxes(title="% of simulated paths")
+    t2.plotly_chart(_base(hb, 300, "Which day the policy ends up selling"), width="stretch")
+    step = 7
+    bt = lsm_backtest(crop, market, H, spoil, store, comm, step, 1500)
+    if len(bt) < 8:
+        t3.warning("Not enough history for a walk-forward test."); return
+    names = {"sell_now": "Sell now", "wait_7": "Always wait 7 days", "wait_H": f"Always wait {H} days", "policy": "Optimal-stopping policy", "oracle": "Hindsight best (upper bound)"}
+    rows = []
+    for key, nm in names.items():
+        dlt = bt[key] - bt["sell_now"]
+        ci = _mbb_ci(dlt.to_numpy()) if key != "sell_now" else (0.0, 0.0)
+        rows.append({"Strategy": nm, "Mean net (Rs/qtl)": bt[key].mean(), "Gain vs sell now (Rs/qtl)": dlt.mean(), "95% CI low": ci[0], "95% CI high": ci[1]})
+    tab = pd.DataFrame(rows)
+    pol = tab.iloc[3]; orc = tab.iloc[4]
+    cap = pol["Gain vs sell now (Rs/qtl)"] / orc["Gain vs sell now (Rs/qtl)"] * 100 if orc["Gain vs sell now (Rs/qtl)"] > 0 else float("nan")
+    k2 = st.columns(3)
+    kpi(k2[0], len(bt), "weekly decisions tested, each using only past data")
+    kpi(k2[1], f"Rs {pol['Gain vs sell now (Rs/qtl)']:.0f}", f"mean gain vs sell now (95% CI {pol['95% CI low']:.0f} to {pol['95% CI high']:.0f})")
+    kpi(k2[2], f"{cap:.0f}%", "share of the hindsight-best gain captured")
+    fb = go.Figure(go.Bar(x=tab["Strategy"], y=tab["Mean net (Rs/qtl)"], marker_color=[GREY, SAND, SAND, GREEN, AMBER]))
+    fb.update_yaxes(title="Mean net income (Rs per quintal)", range=[tab["Mean net (Rs/qtl)"].min() * 0.9, tab["Mean net (Rs/qtl)"].max() * 1.03])
+    t3.plotly_chart(_base(fb, 330, "Realised income on real prices, same dates for every strategy"), width="stretch")
+    t3.dataframe(tab.round(1), hide_index=True, width="stretch")
+    t3.download_button("Download backtest (CSV)", bt.assign(**{c: bt[c].round(2) for c in bt.columns if c != "date"}).to_csv(index=False), "option_backtest.csv", "text/csv")
+    t3.caption("Each week the model is refitted on past prices only, solved by Longstaff-Schwartz, then applied day by day to the prices that actually followed. Overlapping windows make decisions correlated, so the CI uses a moving-block bootstrap. Costs are assumptions you can change above. A CI that includes 0 means the gain is not proven.")
+
+
+# ---------- farmer assistant: plain-language advice ----------
+_TX = {
+ "en": {"title": "Farmer assistant", "sub": "Tell us your crop and quantity. We tell you in simple words when and where to sell.",
+        "crop": "Your crop", "qty": "How much do you have? (quintals)", "now": "SELL TODAY", "wait": "WAIT", "at": "at", "days": "days",
+        "earn": "You can expect about", "worst": "Even in a bad case you should get about", "more": "more than selling today at your own market",
+        "same": "No benefit from waiting. Selling today is as good as any other option.", "sure": "How sure are we?",
+        "high": "High", "med": "Medium", "low": "Low", "price": "Price today", "week": "Likely price in 7 days", "range": "between",
+        "alert": "Price alert", "target": "I want to sell at or above (Rs per quintal)", "when": "Within", "chance": "Chance of reaching it",
+        "share": "Message to share (WhatsApp)", "compare": "Compare your options", "lang": "Language", "market": "Your nearest market"},
+ "hi": {"title": "किसान सहायक", "sub": "अपनी फसल और मात्रा बताइए। हम आसान भाषा में बताएंगे कि कब और कहाँ बेचना है।",
+        "crop": "आपकी फसल", "qty": "कितना माल है? (क्विंटल)", "now": "आज बेचें", "wait": "रुकें", "at": "मंडी", "days": "दिन",
+        "earn": "आपको लगभग मिल सकता है", "worst": "खराब हालत में भी लगभग मिलना चाहिए", "more": "अपनी मंडी में आज बेचने से ज़्यादा",
+        "same": "रुकने से कोई फ़ायदा नहीं। आज बेचना ठीक है।", "sure": "हम कितने निश्चित हैं?",
+        "high": "ज़्यादा", "med": "मध्यम", "low": "कम", "price": "आज का भाव", "week": "7 दिन बाद का अनुमानित भाव", "range": "के बीच",
+        "alert": "भाव अलर्ट", "target": "मैं इतने या उससे ऊपर बेचना चाहता हूँ (रु. प्रति क्विंटल)", "when": "इसके अंदर", "chance": "इतना भाव मिलने की संभावना",
+        "share": "शेयर करने का संदेश (WhatsApp)", "compare": "अपने विकल्प देखें", "lang": "भाषा", "market": "आपकी नज़दीकी मंडी"},
+}
+
+def _prob_at_least(lo, med, hi, target):
+    import numpy as np
+    xs = np.log([lo, med, hi]); pr = np.array([0.1, 0.5, 0.9])
+    xs = np.array([xs[0] - (xs[1] - xs[0]) * 0.2, *xs, xs[2] + (xs[2] - xs[1]) * 0.2]); pr = np.array([0.02, *pr, 0.98])
+    xs = np.maximum.accumulate(xs + np.arange(5) * 1e-9)
+    return float(1 - np.interp(np.log(target), xs, pr))
+
+def page_assistant():
+    import numpy as np
+    L = st.radio("Language / भाषा", ["English", "हिन्दी"], horizontal=True, key="fa_lang")
+    t = _TX["en" if L == "English" else "hi"]
+    hero(t["title"], t["sub"])
+    try:
+        data = load_forecasts()
+    except Exception as e:
+        st.error(f"Could not build forecasts: {e}"); return
+    if not data:
+        st.error("No crop has enough real history yet."); return
+    import src.config as C
+    from src.decision import recommend
+    a1, a2 = st.columns(2)
+    crop = a1.selectbox(t["crop"], list(data), key="fa_crop")
+    qty = a2.number_input(t["qty"], 1, 5000, 50, key="fa_qty")
+    mk, fc, last_date = data[crop]
+    price_now = {m: fc[(m, 7)]["last"][0] for m in mk}
+    latest = {k: v["last"][1:] for k, v in fc.items()}
+    rec = recommend(crop, qty, mk, price_now, latest, lam=0.5).sort_values("risk_score", ascending=False).reset_index(drop=True)
+    best = rec.iloc[0]
+    nm = lambda m: str(m).split("(")[0].title()
+    d = int(best.sell_after_days)
+    base = rec[(rec.market == C.HOME) & (rec.sell_after_days == 0)]
+    base_net = float(base.exp_net_per_qtl.iloc[0]) if len(base) else float(best.exp_net_per_qtl)
+    gain = (float(best.exp_net_per_qtl) - base_net) * qty
+    if d in (7, 14):
+        lo, med, hi = latest[(best.market, d)]
+        rel = (hi - lo) / med
+        conf, col = (t["high"], GREEN) if rel < 0.12 else ((t["med"], AMBER) if rel < 0.25 else (t["low"], RED))
+    else:
+        conf, col = t["high"], GREEN
+    head = f"{t['now']} {t['at']} {nm(best.market)}" if d == 0 else f"{t['wait']} {d} {t['days']}, {t['at']} {nm(best.market)}"
+    sub = f"{t['earn']} <b>Rs {best.expected_total_Rs:,.0f}</b>. {t['worst']} <b>Rs {best.worst_net_per_qtl * qty:,.0f}</b>."
+    sub2 = f"+Rs {gain:,.0f} {t['more']}" if gain > 1 else t["same"]
+    st.markdown(f"""<div style="background:linear-gradient(135deg,{GREEN},#1F5C42);color:white;border-radius:22px;padding:28px 30px;margin:8px 0 16px">
+      <div style="font-size:2.1rem;font-weight:800;letter-spacing:.3px">{head}</div>
+      <div style="font-size:1.15rem;margin-top:10px;opacity:.95">{sub}</div>
+      <div style="font-size:1.05rem;margin-top:6px;opacity:.9">{sub2}</div>
+      <div style="margin-top:14px"><span style="background:{col};padding:5px 14px;border-radius:999px;font-weight:700">{t['sure']} {conf}</span></div></div>""", unsafe_allow_html=True)
+    home = C.HOME if C.HOME in mk else mk[0]
+    p0, lo7, med7, hi7 = fc[(home, 7)]["last"]
+    k = st.columns(3)
+    kpi(k[0], f"Rs {p0:,.0f}", f"{t['price']} ({nm(home)})")
+    kpi(k[1], f"Rs {med7:,.0f}", f"{t['week']}")
+    kpi(k[2], f"Rs {lo7:,.0f} - {hi7:,.0f}", f"{t['range']} (80%)")
+    st.write("")
+    top = rec.head(5).iloc[::-1]
+    lab = [("Sell today" if r.sell_after_days == 0 else f"Wait {int(r.sell_after_days)} days") + f", {nm(r.market)}" for r in top.itertuples()]
+    fig = go.Figure()
+    fig.add_trace(go.Bar(y=lab, x=top.expected_total_Rs, orientation="h", marker_color=GREEN, name="Expected", hovertemplate="Rs %{x:,.0f}<extra></extra>"))
+    fig.add_trace(go.Scatter(y=lab, x=top.worst_net_per_qtl * qty, mode="markers", marker=dict(symbol="diamond", size=12, color=AMBER), name="Bad case", hovertemplate="Bad case: Rs %{x:,.0f}<extra></extra>"))
+    fig.update_xaxes(title="Money you receive (Rs)")
+    st.plotly_chart(_base(fig, 330, t["compare"]), width="stretch")
+    s1, s2 = st.columns(2)
+    with s1:
+        st.subheader(t["alert"])
+        tgt = st.number_input(t["target"], 100, 100000, int(round(med7 * 1.1, -1)), 10, key="fa_tgt")
+        hz = st.radio(t["when"], [7, 14], horizontal=True, format_func=lambda x: f"{x} {t['days']}", key="fa_hz")
+        _, lo_, med_, hi_ = fc[(home, hz)]["last"]
+        pr = _prob_at_least(lo_, med_, hi_, tgt)
+        st.markdown(f"<div style='font-size:2rem;font-weight:800;color:{GREEN if pr >= .5 else (AMBER if pr >= .2 else RED)}'>{pr * 100:.0f}%</div><div>{t['chance']} ({nm(home)})</div>", unsafe_allow_html=True)
+    with s2:
+        st.subheader(t["share"])
+        msg = f"{crop}: {head}. Rs {best.expected_total_Rs:,.0f} expected for {qty} quintal. Today's price at {nm(home)}: Rs {p0:,.0f}. (SmartAgri advisory, not a guarantee)"
+        st.code(msg, language=None)
+    with st.expander(t["sure"]):
+        st.write("The advice comes from past real mandi prices. It is a guide, not a promise: prices can change with weather, news and government rules. Transport and storage costs are estimates. Please also check the price at your own mandi before selling.")
+        st.caption(f"Data up to {last_date}. Historical case study, not live prices.")
+
+
+pg = st.navigation({
+    "For farmers": [
+        st.Page(page_assistant, title="Farmer assistant", icon="\U0001F33E", default=True),
+        st.Page(page_live, title="Live price", icon="💹"),
+        st.Page(page_board, title="Price board", icon="📊"),
+        st.Page(page_explorer, title="Market explorer", icon="🗺️"),
+        st.Page(page_pulse, title="Market pulse", icon="\U0001F4C8"),
+    ],
+    "Expert tools": [
+        st.Page(page_forecast, title="Forecast and decision", icon="🔮"),
+        st.Page(page_research, title="Research results", icon="\U0001F9EA"),
+        st.Page(page_risk, title="Risk simulator", icon="\U0001F3B2"),
+        st.Page(page_links, title="Market linkages", icon="\U0001F578"),
+        st.Page(page_health, title="Model health", icon="\U0001FA7A"),
+        st.Page(page_supply, title="Supply intelligence", icon="\U0001F69A"),
+        st.Page(page_option, title="Storage as a real option", icon="\U0001F9EA"),
+    ],
+    "Project": [
+        st.Page(page_home, title="Overview", icon="🏠"),
+        st.Page(page_about, title="About and limits", icon="ℹ️"),
+    ],
+})
 pg.run()
