@@ -1821,6 +1821,152 @@ st.markdown("""<style>
 [data-testid="stToolbar"] ul, [data-testid="stToolbar"] [role="listbox"], [data-baseweb="popover"] * { color: #14231F !important; }
 [data-testid="stToolbar"] a, [data-testid="stToolbar"] button { border-radius: 999px !important; font-weight: 600 !important; }
 </style>""", unsafe_allow_html=True)
+st.markdown("""<style>
+/* sa-ui-refresh */
+:root {
+  --sa-ink: #17352A;
+  --sa-muted: #63756C;
+  --sa-line: #E4EAE2;
+  --sa-surface: #FFFFFF;
+  --sa-soft: #F3F7F1;
+  --sa-shadow: 0 8px 24px rgba(20, 61, 43, .08);
+}
+html { scroll-behavior: smooth; }
+body, .stApp { color: var(--sa-ink); }
+.block-container {
+  box-shadow: 0 18px 56px rgba(20, 35, 31, .11);
+  border-color: rgba(255, 255, 255, .92);
+}
+[data-testid="stHeader"] {
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(255, 255, 255, .12);
+}
+[data-testid="stHeader"] nav a {
+  min-height: 2.45rem;
+  padding: .5rem .85rem !important;
+  border-radius: 999px !important;
+  transition: background-color .18s ease, transform .18s ease;
+}
+[data-testid="stHeader"] nav a:hover { transform: translateY(-1px); }
+.sa-crumb {
+  min-height: 42px;
+  padding: 10px 16px;
+  border: 1px solid rgba(228, 234, 226, .8);
+}
+.sa-chip { line-height: 1.5; }
+.hero {
+  border: 1px solid rgba(255, 255, 255, .16) !important;
+  box-shadow: 0 18px 42px rgba(20, 61, 43, .24) !important;
+}
+.hero::before {
+  display: block !important;
+  content: "";
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  top: 0;
+  bottom: 36px;
+  width: 5px;
+  background: linear-gradient(180deg, #F5D984, #D89D27);
+}
+.hero h1 { line-height: 1.12 !important; }
+.hero p { line-height: 1.55 !important; }
+.stMarkdown p { line-height: 1.62; }
+.stMarkdown h2, .stMarkdown h3 {
+  margin-top: 1.65rem;
+  margin-bottom: .75rem;
+}
+.kpi, .card {
+  box-shadow: var(--sa-shadow) !important;
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+.kpi:hover, .card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 14px 30px rgba(20, 61, 43, .13) !important;
+}
+div[data-testid="stMetric"] {
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--sa-line);
+  border-radius: 16px;
+  background: linear-gradient(145deg, #FFFFFF, #F7FAF6);
+  box-shadow: 0 5px 16px rgba(20, 61, 43, .06);
+}
+[data-testid="stSelectbox"] [data-baseweb="select"] > div,
+[data-testid="stMultiSelect"] [data-baseweb="select"] > div,
+[data-testid="stNumberInput"] input,
+[data-testid="stTextInput"] input,
+[data-testid="stTextArea"] textarea,
+[data-testid="stChatInput"] textarea {
+  border-color: #D8E2D8 !important;
+  border-radius: 12px !important;
+  background-color: #FFFFFF !important;
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+[data-testid="stSelectbox"] [data-baseweb="select"] > div:focus-within,
+[data-testid="stMultiSelect"] [data-baseweb="select"] > div:focus-within,
+[data-testid="stNumberInput"] input:focus,
+[data-testid="stTextInput"] input:focus,
+[data-testid="stTextArea"] textarea:focus,
+[data-testid="stChatInput"] textarea:focus {
+  border-color: #2F7D5B !important;
+  box-shadow: 0 0 0 3px rgba(47, 125, 91, .14) !important;
+}
+.stButton > button, .stDownloadButton > button {
+  min-height: 2.7rem;
+  box-shadow: 0 5px 14px rgba(31, 92, 66, .2) !important;
+  transition: transform .16s ease, box-shadow .16s ease, filter .16s ease;
+}
+.stButton > button:hover, .stDownloadButton > button:hover {
+  filter: brightness(1.05);
+  box-shadow: 0 8px 18px rgba(31, 92, 66, .25) !important;
+}
+.stButton > button:focus-visible, .stDownloadButton > button:focus-visible {
+  outline: 3px solid rgba(224, 165, 38, .72) !important;
+  outline-offset: 2px;
+}
+div[data-testid="stTabs"] button[role="tab"] {
+  transition: color .16s ease, background-color .16s ease, transform .16s ease;
+}
+div[data-testid="stTabs"] button[role="tab"]:hover { transform: translateY(-1px); }
+[data-testid="stExpander"] {
+  background: rgba(255, 255, 255, .9) !important;
+  box-shadow: 0 4px 14px rgba(20, 61, 43, .045);
+}
+[data-testid="stAlert"] {
+  border: 1px solid rgba(47, 125, 91, .12) !important;
+  box-shadow: 0 5px 16px rgba(20, 61, 43, .06) !important;
+}
+[data-testid="stPlotlyChart"], [data-testid="stDataFrame"] {
+  border: 1px solid var(--sa-line);
+  box-shadow: 0 7px 20px rgba(20, 61, 43, .07) !important;
+}
+[data-testid="stChatMessage"] {
+  border: 1px solid var(--sa-line);
+}
+.sa-foot {
+  border: 1px solid rgba(255, 255, 255, .1);
+  box-shadow: 0 14px 30px rgba(14, 42, 30, .16);
+}
+@media (max-width: 760px) {
+  .block-container {
+    padding: .9rem .9rem 1.6rem !important;
+    border-radius: 20px;
+  }
+  .sa-crumb { align-items: flex-start; }
+  .sa-chips { gap: 6px; }
+  .hero { padding: 24px 22px 52px !important; border-radius: 20px !important; }
+  .hero h1 { font-size: 1.75rem !important; }
+  .hero p { font-size: .98rem !important; }
+  .sa-foot { padding: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+  }
+}
+</style>""", unsafe_allow_html=True)
 _nav = {
     "For farmers": [
         st.Page(page_ai, title="AI advisor", icon="\U0001F916"),
