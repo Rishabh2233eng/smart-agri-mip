@@ -479,7 +479,6 @@ def page_explorer():
 
 
 # ---------- page: forecast and decision ----------
-@st.cache_resource(show_spinner="Training models on real history. The first load takes a minute or two...")
 def _sane(S, c, mk, home):
     # data-quality guard: drop markets whose latest price is stale or implausible, so one bad record cannot drive the advice
     import numpy as np
@@ -505,6 +504,7 @@ def _sane(S, c, mk, home):
     return (keep, flags) if len(keep) >= 2 else (list(mk), {})
 
 
+@st.cache_resource(show_spinner="Training models on real history. The first load takes a minute or two...")
 def load_forecasts():
     from src import casestudy
     import src.config as C
@@ -1299,14 +1299,6 @@ def _farmer_extras(crop, home, qty, fc, best_net, base_net, hi):
             st.success("The advice covers your cost with a margin.")
 
 
-def _banner(title, sub, hi):
-    chips = ["असली मंडी डेटा", "80% भाव सीमा", "हिन्दी और English"] if hi else ["Real mandi data", "Forecast with 80% range", "Hindi and English"]
-    ch = "".join(f"<span style='background:rgba(255,255,255,.18);border-radius:999px;padding:4px 14px;margin-right:8px;font-size:.85rem;font-weight:600'>{c}</span>" for c in chips)
-    st.markdown(f"""<div style="background:linear-gradient(120deg,#1F5C42 0%,#2F7D5B 55%,#6FA37E 100%);color:white;border-radius:26px;padding:26px 32px;margin-bottom:18px;position:relative;overflow:hidden;box-shadow:0 10px 30px rgba(31,92,66,.25)">
-      <div style="position:absolute;right:-30px;top:-40px;font-size:11rem;opacity:.10">&#127806;</div>
-      <div style="font-size:2.2rem;font-weight:800;letter-spacing:.2px">&#127806; {title}</div>
-      <div style="font-size:1.1rem;margin:6px 0 14px;opacity:.95;max-width:760px">{sub}</div>{ch}</div>""", unsafe_allow_html=True)
-
 def _live_advisor(crop, qty, hi):
     import difflib
     import numpy as np
@@ -1388,6 +1380,11 @@ def page_assistant():
     L = st.radio("Language / भाषा", ["English", "हिन्दी"], horizontal=True, key="fa_lang")
     t = _TX["en" if L == "English" else "hi"]
     hero(t["title"], t["sub"])
+    with st.expander("\u0915\u0948\u0938\u0947 \u0907\u0938\u094d\u0924\u0947\u092e\u093e\u0932 \u0915\u0930\u0947\u0902" if L != "English" else "How to use (30 seconds)"):
+        if L == "English":
+            st.markdown("1. Pick your **crop** and enter how many **quintals** you have.\n2. Read the big card: it says **when and where to sell**.\n3. Open the tabs to see the price trend, the best time of year and your profit.\n4. Use **Price alert** to see the chance of reaching your target price, and copy the **message** to share.")
+        else:
+            st.markdown("1. \u0905\u092a\u0928\u0940 **\u092b\u0938\u0932** \u091a\u0941\u0928\u0947\u0902 \u0914\u0930 **\u0915\u094d\u0935\u093f\u0902\u091f\u0932** \u092e\u0947\u0902 \u092e\u093e\u0924\u094d\u0930\u093e \u0932\u093f\u0916\u0947\u0902\u0964\n2. \u092c\u0921\u093c\u093e \u0915\u093e\u0930\u094d\u0921 \u092a\u0922\u093c\u0947\u0902: \u0907\u0938\u092e\u0947\u0902 \u0932\u093f\u0916\u093e \u0939\u0948 **\u0915\u092c \u0914\u0930 \u0915\u0939\u093e\u0901 \u092c\u0947\u091a\u0928\u093e \u0939\u0948**\u0964\n3. \u092d\u093e\u0935 \u0915\u093e \u0930\u0941\u0916, \u0938\u092c\u0938\u0947 \u0905\u091a\u094d\u091b\u093e \u0938\u092e\u092f \u0914\u0930 \u092e\u0941\u0928\u093e\u092b\u093c\u093e \u0926\u0947\u0916\u0928\u0947 \u0915\u0947 \u0932\u093f\u090f \u091f\u0948\u092c \u0916\u094b\u0932\u0947\u0902\u0964\n4. **\u092d\u093e\u0935 \u0905\u0932\u0930\u094d\u091f** \u0938\u0947 \u0905\u092a\u0928\u0947 \u0932\u0915\u094d\u0937\u094d\u092f \u092d\u093e\u0935 \u0915\u0940 \u0938\u0902\u092d\u093e\u0935\u0928\u093e \u0926\u0947\u0916\u0947\u0902\u0964")
     try:
         data = load_forecasts()
     except Exception as e:
@@ -1707,7 +1704,124 @@ st.markdown("""<style>
 [data-testid="stSidebarNav"] a[aria-current="page"] { background: rgba(255,255,255,.22) !important; }
 [data-testid="stSidebarNav"] a:hover { background: rgba(255,255,255,.12) !important; }
 </style>""", unsafe_allow_html=True)
-pg = st.navigation({
+
+st.markdown("""<style>
+/* sa-polish */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+html, body, [class*="css"], .stMarkdown, button, input, textarea { font-family: 'Inter', sans-serif !important; }
+.block-container { padding-top: 1.6rem; max-width: 1180px; }
+[data-testid="stSidebar"] { background: linear-gradient(180deg, #F3F6F1 0%, #E6EEE6 100%); }
+[data-testid="stSidebarNav"] a { border-radius: 12px; padding: 6px 10px; font-weight: 600; }
+[data-testid="stSidebarNav"] a[aria-current="page"] { background: #2F7D5B; color: white !important; }
+[data-testid="stSidebarNav"] span[data-testid="stSidebarNavSeparator"], [data-testid="stSidebarNav"] header { font-weight: 800; letter-spacing: .4px; }
+.stButton > button, .stDownloadButton > button { border-radius: 12px; font-weight: 600; border: 0; background: #2F7D5B; color: white; padding: .55rem 1.1rem; }
+.stButton > button:hover, .stDownloadButton > button:hover { background: #256548; color: white; }
+[data-testid="stPlotlyChart"] { background: white; border-radius: 18px; padding: 6px; box-shadow: 0 2px 14px rgba(20,35,31,.07); }
+[data-testid="stDataFrame"] { border-radius: 14px; overflow: hidden; }
+[data-testid="stExpander"] { border-radius: 14px; border: 1px solid #E1DED0; }
+[data-testid="stAlert"] { border-radius: 14px; }
+input, [data-baseweb="select"] > div { border-radius: 12px !important; }
+@media (max-width: 700px) { .block-container { padding: 1rem .8rem; } h1 { font-size: 1.6rem !important; } }
+</style>""", unsafe_allow_html=True)
+
+st.markdown("<style>@import url('https://fonts.googleapis.com/css2?family=Fraunces:wght@600;700&family=Inter:wght@400;500;600;700&display=swap');</style>", unsafe_allow_html=True)
+st.markdown("""<style>
+/* sa-theme3 */
+:root { --g1:#143D2B; --g2:#1F5C42; --g3:#2F7D5B; --gold:#E0A526; --cream:#FBF8F0; --ink:#14231F; }
+html, body, .stApp, .stMarkdown, p, label, input, textarea, button { font-family: 'Inter', 'Segoe UI', sans-serif !important; }
+h1, h2, h3, .hero h1, .kpi .v { font-family: 'Fraunces', Georgia, serif !important; }
+.stApp { background-color: var(--cream) !important;
+  background-image: radial-gradient(900px 420px at 95% -5%, rgba(47,125,91,.22), transparent 60%), radial-gradient(700px 420px at -5% 0%, rgba(224,165,38,.20), transparent 60%),
+  url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><g fill='none' stroke='%232F7D5B' stroke-opacity='.07' stroke-width='1.5'><path d='M60 105 V40'/><path d='M60 70 q-16-5-19-22 q16 3 19 22z'/><path d='M60 56 q16-5 19-22 q-16 3-19 22z'/><path d='M60 84 q-14-4-17-18 q14 3 17 18z'/><path d='M60 40 q-5-14 0-26 q5 12 0 26z'/></g></svg>") !important;
+  background-attachment: fixed !important; }
+.block-container { background: rgba(255,255,255,.72); border-radius: 30px; padding: 1.2rem 2.2rem 2.4rem !important; margin-top: 0; box-shadow: 0 14px 50px rgba(20,35,31,.10); border: 1px solid rgba(255,255,255,.8); max-width: 1180px; }
+.hero { background: linear-gradient(120deg, var(--g1) 0%, var(--g2) 55%, #4C9A73 100%) !important; border-radius: 26px !important; padding: 30px 36px !important; position: relative; overflow: hidden; box-shadow: 0 14px 34px rgba(20,61,43,.28) !important; border: 0 !important; margin-bottom: 20px !important; }
+.hero::after { content: "\\1F33E"; position: absolute; right: 26px; top: -18px; font-size: 9rem; opacity: .13; }
+.hero::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 8px; background: linear-gradient(180deg, var(--gold), #F3D27A); }
+.hero h1 { color: #fff !important; font-size: 2.3rem !important; font-weight: 700 !important; margin: 0 0 6px !important; letter-spacing: -.3px; }
+.hero p { color: rgba(255,255,255,.92) !important; font-size: 1.08rem !important; max-width: 780px; margin: 0 !important; }
+.kpi { background: #fff !important; border-radius: 20px !important; padding: 18px 20px !important; border: 0 !important; border-left: 6px solid var(--gold) !important; box-shadow: 0 6px 22px rgba(20,35,31,.08) !important; transition: transform .2s, box-shadow .2s; }
+.kpi:hover { transform: translateY(-3px); box-shadow: 0 12px 28px rgba(20,35,31,.14) !important; }
+.kpi .v { color: var(--g3) !important; font-size: 1.9rem !important; font-weight: 700 !important; line-height: 1.15; }
+.kpi .l { color: #5B6B65 !important; font-size: .78rem !important; text-transform: uppercase; letter-spacing: .6px; font-weight: 600; margin-top: 4px; }
+.card { background: #fff !important; border-radius: 20px !important; border: 0 !important; border-top: 5px solid var(--g3) !important; box-shadow: 0 6px 22px rgba(20,35,31,.08) !important; padding: 18px 20px !important; }
+.card h4 { color: var(--g2) !important; font-family: 'Fraunces', Georgia, serif !important; }
+h2, h3 { color: var(--g1) !important; font-weight: 700 !important; }
+div[data-testid="stTabs"] [role="tablist"] { gap: 8px; border-bottom: 0 !important; }
+div[data-testid="stTabs"] button[role="tab"] { background: #EAF1E7; border-radius: 999px; padding: 8px 20px; font-weight: 600; border: 0 !important; }
+div[data-testid="stTabs"] button[role="tab"][aria-selected="true"] { background: var(--g3); color: #fff !important; }
+div[data-testid="stTabs"] [data-baseweb="tab-highlight"], div[data-testid="stTabs"] [data-baseweb="tab-border"] { display: none; }
+.stButton > button, .stDownloadButton > button { background: linear-gradient(135deg, var(--g3), var(--g2)) !important; border-radius: 14px !important; box-shadow: 0 6px 16px rgba(31,92,66,.28); transition: transform .15s; }
+.stButton > button:hover, .stDownloadButton > button:hover { transform: translateY(-2px); }
+[data-testid="stPlotlyChart"] { background: #fff !important; border-radius: 22px !important; padding: 10px !important; box-shadow: 0 6px 24px rgba(20,35,31,.08) !important; }
+[data-testid="stSidebar"] > div { background: linear-gradient(185deg, var(--g1) 0%, var(--g2) 55%, #3C8A66 100%) !important; }
+[data-testid="stSidebar"] * { color: #F2F7F1 !important; }
+[data-testid="stSidebarNav"]::before { content: "\\1F33E  SmartAgri"; display: block; font-family: 'Fraunces', Georgia, serif; font-size: 1.55rem; font-weight: 700; color: #fff; padding: 14px 18px 4px; }
+[data-testid="stSidebarNav"] a { border-radius: 12px !important; margin: 2px 8px; }
+[data-testid="stSidebarNav"] a[aria-current="page"] { background: rgba(255,255,255,.20) !important; box-shadow: inset 4px 0 0 var(--gold); }
+[data-testid="stSidebarNav"] a:hover { background: rgba(255,255,255,.12) !important; }
+.stAppDeployButton, [data-testid="stToolbar"] { display: none !important; }
+[data-testid="stAlert"] { border-radius: 16px !important; border: 0 !important; box-shadow: 0 4px 16px rgba(20,35,31,.06); }
+[data-testid="stExpander"] { background: #fff; border-radius: 16px !important; border: 1px solid #E5E2D3 !important; }
+[data-testid="stChatMessage"] { background: #fff !important; border-radius: 20px !important; box-shadow: 0 4px 18px rgba(20,35,31,.07); }
+[data-testid="stChatInput"] { border-radius: 18px !important; }
+[data-testid="stDataFrame"] { border-radius: 16px; overflow: hidden; box-shadow: 0 4px 16px rgba(20,35,31,.06); }
+@media (max-width: 700px) { .block-container { padding: 1rem .9rem !important; border-radius: 18px; } .hero h1 { font-size: 1.6rem !important; } }
+[data-testid="stHeader"] { height: 1.6rem !important; min-height: 0 !important; }
+</style>""", unsafe_allow_html=True)
+def _banner(title, sub, hi):
+    chips = ["असली मंडी डेटा", "80% भाव सीमा", "हिन्दी और English"] if hi else ["Real mandi data", "Forecast with 80% range", "Hindi and English"]
+    ch = "".join(f"<span class='sa-pill'>{c}</span>" for c in chips)
+    st.markdown(f'<div class="hero"><h1>{title}</h1><p>{sub}</p><div class="sa-pills">{ch}</div></div>', unsafe_allow_html=True)
+
+def _sa_header():
+    sec = next((k for k, v in _nav.items() if pg in v), "")
+    try:
+        s = db_summary(); dt = str(s["last"])[:10] if s and s.get("last") else None
+    except Exception:
+        dt = None
+    chips = (f'<span class="sa-chip ok">&#9679; Prices to {dt}</span>' if dt else '<span class="sa-chip ok">&#9679; Historical case study</span>') + '<span class="sa-chip warn">Costs: assumed</span><span class="sa-chip ok">&#9679; A guide, not a promise</span>'
+    st.markdown(f'<div class="sa-crumb"><span>{sec} / <b>{pg.title}</b></span><span class="sa-chips">{chips}</span></div>', unsafe_allow_html=True)
+
+def _sa_footer():
+    st.markdown("""<div class="sa-foot"><div><b>About</b><br>SmartAgri Market Intelligence Platform. AI/ML decision support for Indian mandi prices: forecasts, selling advice and market insight.<br>Final-year capstone, IILM University.</div>
+    <div><b>Data</b><br>Daily mandi prices: data.gov.in (Agmarknet)<br>Historical onion archive 2020 to 2022<br>Rainfall: Open-Meteo</div>
+    <div><b>Team</b><br>Mr. Vijay Dakadiya (guide)<br>Rishabh Jadaun &middot; Sanjog Saxena<br>Aaditya Saxena &middot; Kiran Shetty</div></div>
+    <div class="sa-foot2">Costs and distances are assumptions. Forecasts are historical case-study results, not live predictions.</div>""", unsafe_allow_html=True)
+
+
+st.markdown("""<style>
+/* sa-theme6 */
+[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stExpandSidebarButton"] { display: none !important; }
+[data-testid="stHeader"] { height: 3.4rem !important; min-height: 3.4rem !important; background: linear-gradient(90deg, #143D2B, #1F5C42) !important; box-shadow: 0 4px 18px rgba(20,61,43,.35); }
+[data-testid="stHeader"] a, [data-testid="stHeader"] button, [data-testid="stHeader"] span, [data-testid="stHeader"] p { color: #F2F7F1 !important; font-weight: 600; }
+[data-testid="stHeader"] a[aria-current="page"], [data-testid="stHeader"] a[kind="headerNoPadding"][aria-current="page"] { background: rgba(255,255,255,.22) !important; border-radius: 999px !important; }
+[data-testid="stHeader"] a:hover { background: rgba(255,255,255,.14) !important; border-radius: 999px !important; }
+.block-container, [data-testid='stMainBlockContainer'] { max-width: 1240px !important; padding-top: .4rem !important; margin-top: .3rem !important; }
+[data-testid='stMain'] > div:first-child { padding-top: 0 !important; }
+[data-testid='stAppViewContainer'] > .stMain, section.stMain { padding-top: 0 !important; }
+.hero::before { display: none !important; }
+.hero { padding: 28px 36px 56px !important; }
+.hero::after { content: "" !important; position: absolute; left: 0; right: 0; bottom: -1px; top: auto !important; right: 0 !important; font-size: 0 !important; opacity: 1 !important; height: 38px; background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 700 40' preserveAspectRatio='none'><path d='M0 22 Q175 -6 350 20 T700 14 V40 H0Z' fill='%23FDFDFB'/></svg>") bottom / 100% 100% no-repeat; }
+.sa-pills { margin-top: 14px; }
+.sa-pill { background: rgba(255,255,255,.18); border-radius: 999px; padding: 4px 14px; margin-right: 8px; font-size: .85rem; font-weight: 600; color: #fff; }
+.sa-crumb { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; background: #fff; border-radius: 14px; padding: 9px 16px; margin-bottom: 14px; box-shadow: 0 3px 14px rgba(20,35,31,.07); font-size: .88rem; color: #6B7A73; }
+.sa-crumb b { color: #143D2B; }
+.sa-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.sa-chip { border-radius: 999px; padding: 3px 11px; font-size: .78rem; font-weight: 600; }
+.sa-chip.ok { background: #E3F5E8; color: #1F7A3E; }
+.sa-chip.warn { background: #FFF4D6; color: #8A6200; }
+.sa-foot { margin-top: 36px; background: #143D2B; color: #DDEBE2; border-radius: 22px 22px 0 0; padding: 22px 30px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; font-size: .86rem; line-height: 1.55; }
+.sa-foot b { color: #fff; font-size: .95rem; }
+.sa-foot2 { background: #0E2A1E; color: #B9CFC2; border-radius: 0 0 22px 22px; padding: 10px 30px; font-size: .78rem; text-align: center; }
+@media (max-width: 760px) { .sa-foot { grid-template-columns: 1fr; } }
+[data-testid="stToolbar"] { display: flex !important; visibility: visible !important; }
+[data-testid="stToolbar"] [data-testid="stAppDeployButton"], .stAppDeployButton, [data-testid="stMainMenu"] { display: none !important; }
+[data-testid="stToolbar"] * { color: #F2F7F1 !important; }
+[data-testid="stToolbar"] ul, [data-testid="stToolbar"] [role="listbox"], [data-baseweb="popover"] * { color: #14231F !important; }
+[data-testid="stToolbar"] a, [data-testid="stToolbar"] button { border-radius: 999px !important; font-weight: 600 !important; }
+</style>""", unsafe_allow_html=True)
+_nav = {
     "For farmers": [
         st.Page(page_ai, title="AI advisor", icon="\U0001F916"),
         st.Page(page_assistant, title="Farmer assistant", icon="\U0001F33E", default=True),
@@ -1726,5 +1840,8 @@ pg = st.navigation({
         st.Page(page_home, title="Overview", icon="🏠"),
         st.Page(page_about, title="About and limits", icon="ℹ️"),
     ],
-})
+}
+pg = st.navigation(_nav, position="top")
+_sa_header()
 pg.run()
+_sa_footer()
