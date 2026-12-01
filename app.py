@@ -521,6 +521,24 @@ def load_forecasts():
         data[c] = (mk, fc, S[(c, C.HOME)].index[-1].date())
     return data
 
+def _crop_pick(col, data, key):
+    opts = list(data) + [c for c in db_commodities() if c not in data] if db_ok() else list(data)
+    return col.selectbox("Crop", opts, key=key, format_func=lambda c: c if c in data else c + "  (history building)")
+
+def _no_forecast(crop):
+    df = db_commodity_df(crop)
+    n = int(df.date.nunique()) if not df.empty else 0
+    need = 730
+    st.markdown(f"""<div style="background:#fff;border-radius:20px;padding:22px 26px;box-shadow:0 4px 20px rgba(20,35,31,.08);border-left:8px solid {AMBER}">
+      <div style="font-size:1.5rem;font-weight:800;color:{DARK}">No forecast for {crop} yet</div>
+      <div style="color:{GREY};margin-top:6px">A forecast model must be trained and tested on real price history. We have collected <b>{n} day(s)</b> of {crop} prices so far; the models need about <b>{need} days (2 years)</b> to be trained and tested honestly. Onion has this history, so it has full forecasts, decisions and health checks.</div></div>""", unsafe_allow_html=True)
+    st.progress(min(1.0, n / need), text=f"History collected: {n} of {need} days")
+    if not df.empty:
+        last = df[df.date == df.date.max()]
+        st.info(f"Meanwhile, today's reported price for {crop}: middle price Rs {last.modal.median():,.0f} per quintal across {last.market.nunique()} markets. Open the Farmer assistant for the best markets today.")
+    st.caption("Why not forecast anyway? A model trained on a few weeks would look accurate on the data it has seen and fail on new prices. We prefer no forecast to a misleading one. Adding a crop's multi-year history (for example a CEDA download) makes it appear here automatically once it is added to the case study.")
+
+
 def page_forecast():
     hero("Forecast and selling decision",
          "The model forecasts the price with an 80% range, then ranks where and when to sell after transport, storage and spoilage.")
@@ -535,7 +553,9 @@ def page_forecast():
     from src.forecast import metrics
     from src.decision import recommend
     x1, x2, x3 = st.columns(3)
-    crop = x1.selectbox("Crop", list(data))
+    crop = _crop_pick(x1, data, "fc_crop")
+    if crop not in data:
+        _no_forecast(crop); return
     qty = x2.number_input("Quantity (quintals)", 1, 5000, 50)
     lam = x3.slider("Caution (0 = chase profit, 1 = play safe)", 0.0, 1.0, 0.5, 0.05)
     mk, fc, last_date = data[crop]
@@ -880,7 +900,9 @@ def page_health():
         st.error("No crop has enough real history yet."); return
     from src.forecast import build_features
     x1, x2, x3 = st.columns(3)
-    crop = x1.selectbox("Crop", list(data), key="mh_crop")
+    crop = _crop_pick(x1, data, "mh_crop")
+    if crop not in data:
+        _no_forecast(crop); return
     mk, fc, last_date = data[crop]
     market = x2.selectbox("Market", mk, key="mh_mkt")
     h = x3.radio("Horizon", [7, 14], horizontal=True, key="mh_h")
@@ -1632,6 +1654,27 @@ def _llm_polish(q, parts, hits):
 
 def page_ai():
     hero("AI advisor", "Ask in plain words. An agent decides which tool to run, then answers using the forecasts and real price records it retrieved, with sources.")
+    st.markdown("""<section class="sa-agent-panel" aria-label="How the SmartAgri AI agent works">
+      <div class="sa-agent-head">
+        <div class="sa-agent-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v3M5.5 8h13a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z"/>
+            <path d="M8 13h.01M16 13h.01M9 17h6M3.5 12H1M23 12h-2"/>
+          </svg>
+        </div>
+        <div class="sa-agent-title">
+          <span class="sa-agent-eyebrow">SMARTAGRI AI AGENT</span>
+          <strong>Evidence-first market guidance</strong>
+        </div>
+        <span class="sa-agent-pill">TOOL-ASSISTED</span>
+      </div>
+      <div class="sa-agent-steps">
+        <div class="sa-agent-step"><span>01 · UNDERSTAND</span><b>Read your question</b><small>Find crop, market and intent</small></div>
+        <div class="sa-agent-step"><span>02 · SELECT</span><b>Choose the right tool</b><small>Price, forecast or selling advice</small></div>
+        <div class="sa-agent-step"><span>03 · VERIFY</span><b>Retrieve evidence</b><small>Use project records and sources</small></div>
+        <div class="sa-agent-step"><span>04 · RESPOND</span><b>Explain the result</b><small>Grounded answer, not a guess</small></div>
+      </div>
+    </section>""", unsafe_allow_html=True)
     try:
         data = load_forecasts()
         S, crops = load_hist()
@@ -1855,8 +1898,17 @@ body, .stApp { color: var(--sa-ink); }
 }
 .sa-chip { line-height: 1.5; }
 .hero {
+  padding: 18px 28px 36px !important;
+  margin-bottom: 14px !important;
   border: 1px solid rgba(255, 255, 255, .16) !important;
+  border-radius: 23px !important;
   box-shadow: 0 18px 42px rgba(20, 61, 43, .24) !important;
+  background-image:
+    linear-gradient(110deg, #143D2B 0%, #1F5C42 58%, rgba(76, 154, 115, .78) 100%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 200'%3E%3Ccircle cx='280' cy='55' r='30' fill='%23F5D984' fill-opacity='.72'/%3E%3Cpath d='M0 126Q82 90 170 128T360 117V200H0Z' fill='%23A9D49A' fill-opacity='.52'/%3E%3Cpath d='M0 155Q95 119 188 157T360 145V200H0Z' fill='%2378B47D' fill-opacity='.48'/%3E%3Cpath d='M0 183Q92 151 184 184T360 174V200H0Z' fill='%23D4E7B5' fill-opacity='.42'/%3E%3C/svg%3E") !important;
+  background-size: 100% 100%, 340px 100%;
+  background-position: center, right center;
+  background-repeat: no-repeat;
 }
 .hero::before {
   display: block !important;
@@ -1865,12 +1917,13 @@ body, .stApp { color: var(--sa-ink); }
   z-index: 1;
   left: 0;
   top: 0;
-  bottom: 36px;
+  bottom: 24px;
   width: 5px;
   background: linear-gradient(180deg, #F5D984, #D89D27);
 }
-.hero h1 { line-height: 1.12 !important; }
-.hero p { line-height: 1.55 !important; }
+.hero::after { height: 26px !important; }
+.hero h1 { font-size: 1.95rem !important; line-height: 1.12 !important; }
+.hero p { font-size: 1rem !important; line-height: 1.5 !important; }
 .stMarkdown p { line-height: 1.62; }
 .stMarkdown h2, .stMarkdown h3 {
   margin-top: 1.65rem;
@@ -1947,6 +2000,82 @@ div[data-testid="stTabs"] button[role="tab"]:hover { transform: translateY(-1px)
   border: 1px solid rgba(255, 255, 255, .1);
   box-shadow: 0 14px 30px rgba(14, 42, 30, .16);
 }
+.sa-agent-panel {
+  margin: 0 0 16px;
+  padding: 16px 18px;
+  border: 1px solid #E1EAE0;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #FFFFFF 0%, #F2F7F1 100%);
+  box-shadow: 0 8px 22px rgba(20, 61, 43, .07);
+}
+.sa-agent-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.sa-agent-mark {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #1F5C42, #3F966B);
+  color: #FFFFFF;
+}
+.sa-agent-mark svg { width: 23px; height: 23px; }
+.sa-agent-title { display: grid; gap: 2px; }
+.sa-agent-title strong { color: #17352A; font-size: .98rem; }
+.sa-agent-eyebrow {
+  color: #638171;
+  font-size: .66rem;
+  font-weight: 800;
+  letter-spacing: .12em;
+}
+.sa-agent-pill {
+  margin-left: auto;
+  padding: 5px 10px;
+  border: 1px solid #D9EADF;
+  border-radius: 999px;
+  background: #EAF5EC;
+  color: #26734D;
+  font-size: .68rem;
+  font-weight: 800;
+  letter-spacing: .06em;
+}
+.sa-agent-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+.sa-agent-step {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid #E7EDE5;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, .86);
+}
+.sa-agent-step span {
+  display: block;
+  margin-bottom: 4px;
+  color: #3D9167;
+  font-size: .65rem;
+  font-weight: 800;
+  letter-spacing: .08em;
+}
+.sa-agent-step b {
+  display: block;
+  color: #234435;
+  font-size: .83rem;
+}
+.sa-agent-step small {
+  display: block;
+  margin-top: 3px;
+  color: #718078;
+  font-size: .72rem;
+  line-height: 1.4;
+}
 @media (max-width: 760px) {
   .block-container {
     padding: .9rem .9rem 1.6rem !important;
@@ -1954,10 +2083,17 @@ div[data-testid="stTabs"] button[role="tab"]:hover { transform: translateY(-1px)
   }
   .sa-crumb { align-items: flex-start; }
   .sa-chips { gap: 6px; }
-  .hero { padding: 24px 22px 52px !important; border-radius: 20px !important; }
-  .hero h1 { font-size: 1.75rem !important; }
-  .hero p { font-size: .98rem !important; }
+  .hero { padding: 18px 18px 34px !important; border-radius: 20px !important; }
+  .hero h1 { font-size: 1.55rem !important; }
+  .hero p { font-size: .92rem !important; }
+  .hero { background-size: 100% 100%, 160px 100%; }
   .sa-foot { padding: 20px; }
+  .sa-agent-panel { padding: 13px; }
+  .sa-agent-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 420px) {
+  .sa-agent-pill { display: none; }
+  .sa-agent-steps { grid-template-columns: 1fr 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -1969,8 +2105,9 @@ div[data-testid="stTabs"] button[role="tab"]:hover { transform: translateY(-1px)
 </style>""", unsafe_allow_html=True)
 _nav = {
     "For farmers": [
+        st.Page(page_home, title="Home", icon="🏠", default=True),
         st.Page(page_ai, title="AI advisor", icon="\U0001F916"),
-        st.Page(page_assistant, title="Farmer assistant", icon="\U0001F33E", default=True),
+        st.Page(page_assistant, title="Farmer assistant", icon="\U0001F33E"),
         st.Page(page_live, title="Live price", icon="💹"),
         st.Page(page_board, title="Price board", icon="📊"),
         st.Page(page_pulse, title="Market pulse", icon="\U0001F4C8"),
@@ -1983,7 +2120,6 @@ _nav = {
         st.Page(page_option, title="Storage as a real option", icon="\U0001F9EA"),
     ],
     "Project": [
-        st.Page(page_home, title="Overview", icon="🏠"),
         st.Page(page_about, title="About and limits", icon="ℹ️"),
     ],
 }
